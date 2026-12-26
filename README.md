@@ -10,7 +10,9 @@ Post an ordinary dinner, see what your friends made, save something for later, o
 - Local likes, comments, saved meals, search within saved meals, and a personal cooking diary.
 - Follow/unfollow sample profiles and edit the local demo profile.
 - Post a sample photo, an uploaded photo, an uploaded cooking clip, or a browser-recorded time-lapse.
-- “I made this too” creates a post linked to the original dinner.
+- Add an original recipe with ingredients, steps, servings, and notes, or attach a recipe photo/PDF (up to 10 MB).
+- “I made this too” links a new dinner to the same original recipe, including when remaking another person's version. Creator credit and a browsable list of versions appear on the recipe.
+- Recipes remain separate from dinner posts: removing the original dinner does not remove its recipe or other versions. Recipe attachments stay stored until browser data is cleared; there is no recipe-delete feature yet.
 - Remove your own posts, including their uploaded media.
 - Browser persistence: post metadata in localStorage, uploaded media in IndexedDB.
 
@@ -24,7 +26,7 @@ Camera access requires HTTPS or localhost. Browser support for camera and video 
 
 There are **no real accounts, invitations, social backend, public posts, or cross-device sharing**. Followed people and existing posts are samples. Nothing in the posting, recording, or comment flow is uploaded to a server. No analytics are included.
 
-Uploaded files must be supported images or videos under 40 MB. Browser storage can fill up or be cleared. Clearing site data removes local posts/media. Different deployment URLs and devices have separate data. Sample food photos are AI-generated original project assets; see [asset notes](docs/assets.md).
+Uploaded dinner files must be supported images or videos under 40 MB. Recipe attachments must be PDFs, JPGs, PNGs, or WebPs under 10 MB. Browser storage can fill up or be cleared. Clearing site data removes local posts/media. Different deployment URLs and devices have separate data. Sample food photos are AI-generated original project assets; see [asset notes](docs/assets.md).
 
 Google Fonts supplies the UI fonts, and Next.js serves/optimizes bundled sample photos. User uploads use local object URLs. Recipe links are optional external links and must use HTTP(S).
 

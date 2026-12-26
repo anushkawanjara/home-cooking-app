@@ -55,6 +55,16 @@ export async function removeAsset(id: string) {
   }
 }
 export const MAX_FILE_BYTES = 40 * 1024 * 1024;
+export const MAX_RECIPE_BYTES = 10 * 1024 * 1024;
+export function acceptedRecipeFile(file: Pick<File, "type" | "size">) {
+  return (
+    file.size > 0 &&
+    file.size <= MAX_RECIPE_BYTES &&
+    ["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(
+      file.type,
+    )
+  );
+}
 export function acceptedMedia(
   file: Pick<File, "type" | "size">,
 ): "image" | "video" | null {

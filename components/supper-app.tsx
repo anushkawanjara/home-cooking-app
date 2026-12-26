@@ -3,11 +3,16 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import { Icon, type IconName } from "./icon";
 import CameraStudio from "./camera-studio";
+import { RecipeDetails, RecipeFields } from "./recipes";
 import { acceptedMedia, loadAsset, removeAsset, saveAsset } from "@/lib/media";
 import {
   isSocialState,
   people,
   relativeTime,
+  parseRecipeText,
+  recipeForPost,
+  recipeVersions,
+  sourceAttribution,
   safeRecipe,
   seedState,
   STORE_KEY,
@@ -17,6 +22,7 @@ import {
   type Media,
   type Person,
   type Post,
+  type Recipe,
   type SocialState,
   type Tab,
 } from "@/lib/social";
@@ -208,6 +214,8 @@ export default function SupperApp() {
   const [startCamera, setStartCamera] = useState(false);
   const [inspiredBy, setInspiredBy] = useState<Post | null>(null);
   const [discussion, setDiscussion] = useState<string | null>(null);
+  const [recipeView, setRecipeView] = useState<string | null>(null);
+  const [postView, setPostView] = useState<string | null>(null);
   const [profile, setProfile] = useState(false);
   const [remove, setRemove] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
@@ -267,12 +275,34 @@ export default function SupperApp() {
     (p) => !author || tab !== "feed" || p.authorId === author,
   );
   const activePost = state.posts.find((p) => p.id === discussion);
+  const activeRecipe = state.recipes?.find(
+    (recipe) => recipe.id === recipeView,
+  );
+  const viewedPost = state.posts.find((post) => post.id === postView);
+  function openRecipe(id: string) {
+    setPostView(null);
+    setDiscussion(null);
+    setRecipeView(id);
+  }
+  function openDinner(id: string) {
+    setRecipeView(null);
+    setDiscussion(null);
+    setPostView(id);
+  }
+  function openDiscussion(id: string) {
+    setPostView(null);
+    setRecipeView(null);
+    setDiscussion(id);
+  }
   function navigate(next: Tab) {
     setTab(next);
     setSearch("");
     setAuthor("");
   }
   function newPost(camera = false, source: Post | null = null) {
+    setRecipeView(null);
+    setPostView(null);
+    setDiscussion(null);
     setStartCamera(camera);
     setInspiredBy(source);
     setComposer(true);
@@ -314,6 +344,8 @@ export default function SupperApp() {
   function card(post: Post) {
     const p = person(post.authorId);
     const source = state.posts.find((p) => p.id === post.inspiredBy);
+    const recipe = recipeForPost(state, post);
+    const versions = recipe ? recipeVersions(state, recipe.id) : [];
     return (
       <article className="post-card" key={post.id}>
         <header className="post-header">
@@ -329,7 +361,10 @@ export default function SupperApp() {
             <button
               className="icon-button"
               aria-label={`Delete ${post.title}`}
-              onClick={() => setRemove(post.id)}
+              onClick={() => {
+                setPostView(null);
+                setRemove(post.id);
+              }}
             >
               <Icon name="trash" size={17} />
             </button>
@@ -352,7 +387,7 @@ export default function SupperApp() {
             <button
               className="reaction"
               aria-label={`Comment on ${post.title}`}
-              onClick={() => setDiscussion(post.id)}
+              onClick={() => openDiscussion(post.id)}
             >
               <Icon name="comment" size={20} />
               <span>{post.comments.length || "Say something"}</span>
@@ -368,14 +403,44 @@ export default function SupperApp() {
           </div>
           <h3>{post.title}</h3>
           <p className="caption">{post.caption}</p>
-          {source && (
-            <p className="inspired-label">
+          {recipe && post.id !== recipe.sourcePostId ? (
+            <button
+              className="inspired-label recipe-attribution"
+              onClick={() => openRecipe(recipe.id)}
+            >
               <Icon name="spark" size={12} />
-              Inspired by {person(source.authorId).name}’s dinner
-            </p>
+              From{" "}
+              {person(recipe.creatorId).name === "You"
+                ? "your"
+                : `${person(recipe.creatorId).name}’s`}{" "}
+              original recipe · {recipe.title}
+              <Icon name="arrow" size={12} />
+            </button>
+          ) : (
+            source && (
+              <p className="inspired-label">
+                <Icon name="spark" size={12} />
+                Inspired by{" "}
+                <button
+                  className="text-link"
+                  onClick={() => openDinner(source.id)}
+                >
+                  {person(source.authorId).name}’s dinner
+                </button>
+              </p>
+            )
           )}
           <div className="post-bottom">
-            {post.recipeUrl ? (
+            {recipe ? (
+              <button
+                className="text-link"
+                onClick={() => openRecipe(recipe.id)}
+              >
+                <Icon name="book" size={13} />
+                Recipe & {versions.length}{" "}
+                {versions.length === 1 ? "version" : "versions"}
+              </button>
+            ) : post.recipeUrl ? (
               <a
                 className="text-link"
                 href={post.recipeUrl}
@@ -388,14 +453,15 @@ export default function SupperApp() {
             ) : (
               <button
                 className="text-link"
-                onClick={() => setDiscussion(post.id)}
+                onClick={() => openDiscussion(post.id)}
               >
                 Ask about this dinner <Icon name="arrow" size={13} />
               </button>
             )}
-            {post.authorId !== "me" && (
+            {(post.authorId !== "me" || recipe) && (
               <button className="made-it" onClick={() => newPost(false, post)}>
-                I made this too <Icon name="plus" size={13} />
+                {post.authorId === "me" ? "Make it again" : "I made this too"}{" "}
+                <Icon name="plus" size={13} />
               </button>
             )}
           </div>
@@ -861,15 +927,56 @@ export default function SupperApp() {
           me={state.me}
           startCamera={startCamera}
           source={inspiredBy}
+          inheritedRecipe={
+            inspiredBy ? recipeForPost(state, inspiredBy) : undefined
+          }
+          attribution={
+            inspiredBy ? sourceAttribution(state, inspiredBy) : undefined
+          }
           onClose={() => setComposer(false)}
-          onPublish={(post) => {
-            setState({ ...state, posts: [post, ...state.posts] });
+          onPublish={(post, recipe) => {
+            setState({
+              ...state,
+              posts: [post, ...state.posts],
+              recipes: recipe
+                ? [...(state.recipes || []), recipe]
+                : state.recipes,
+            });
             setComposer(false);
             setNotice("A little dinner update, added to your local demo.");
             setTab("feed");
             setAuthor("");
           }}
         />
+      )}
+      {activeRecipe && (
+        <Modal
+          title={activeRecipe.title}
+          onClose={() => setRecipeView(null)}
+          wide
+        >
+          <RecipeDetails
+            state={state}
+            recipe={activeRecipe}
+            onPost={openDinner}
+            onMake={() => {
+              const source =
+                state.posts.find(
+                  (post) => post.id === activeRecipe.sourcePostId,
+                ) || recipeVersions(state, activeRecipe.id)[0];
+              if (source) newPost(false, source);
+            }}
+          />
+        </Modal>
+      )}
+      {viewedPost && (
+        <Modal
+          title="A dinner at the table"
+          onClose={() => setPostView(null)}
+          wide
+        >
+          {card(viewedPost)}
+        </Modal>
       )}
       {activePost && (
         <Modal title="A little table talk" onClose={() => setDiscussion(null)}>
@@ -992,7 +1099,7 @@ export default function SupperApp() {
         <Modal title="Remove this dinner?" onClose={() => setRemove(null)}>
           <p className="modal-description">
             This deletes the post and its uploaded media from this browser’s
-            demo.
+            demo. Recipes and other linked versions stay available.
           </p>
           <div className="modal-actions">
             <button
@@ -1018,14 +1125,18 @@ function Composer({
   me,
   startCamera,
   source,
+  inheritedRecipe,
+  attribution,
   onClose,
   onPublish,
 }: {
   me: Person;
   startCamera: boolean;
   source: Post | null;
+  inheritedRecipe?: Recipe;
+  attribution?: { inspiredBy: string; recipeId?: string };
   onClose: () => void;
-  onPublish: (post: Post) => void;
+  onPublish: (post: Post, recipe?: Recipe) => void;
 }) {
   const [camera, setCamera] = useState(startCamera);
   const [asset, setAsset] = useState<{
@@ -1037,6 +1148,7 @@ function Composer({
   const [preview, setPreview] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [recipeFile, setRecipeFile] = useState<File | null>(null);
   useEffect(() => {
     if (!asset) {
       setPreview("");
@@ -1083,6 +1195,7 @@ function Composer({
             const title = String(d.get("title") || "").trim(),
               caption = String(d.get("caption") || "").trim(),
               recipe = safeRecipe(String(d.get("recipe") || ""));
+            const recipeMode = String(d.get("recipeMode") || "none");
             if (!title || (!asset && !sample)) {
               setError(
                 "Give your dinner a name and add a photo, clip, or sample image.",
@@ -1093,15 +1206,67 @@ function Composer({
               setError("Recipe links must start with https:// or http://.");
               return;
             }
+            const postId = crypto.randomUUID();
+            let ownRecipe: Recipe | undefined;
+            if (!inheritedRecipe && recipeMode === "written") {
+              const parsed = parseRecipeText({
+                title: String(d.get("recipeTitle") || ""),
+                ingredients: String(d.get("ingredients") || ""),
+                steps: String(d.get("steps") || ""),
+                servings: String(d.get("servings") || ""),
+                notes: String(d.get("recipeNotes") || ""),
+              });
+              if (!parsed) {
+                setError(
+                  "Add a recipe name, ingredients, and steps. One ingredient or step per line works best.",
+                );
+                return;
+              }
+              ownRecipe = {
+                ...parsed,
+                id: crypto.randomUUID(),
+                kind: "written",
+                creatorId: me.id,
+                sourcePostId: postId,
+              };
+            }
+            if (!inheritedRecipe && recipeMode === "attachment") {
+              const name = String(d.get("recipeTitle") || "").trim();
+              if (!name || !recipeFile) {
+                setError("Add a recipe name and choose a recipe photo or PDF.");
+                return;
+              }
+              ownRecipe = {
+                id: crypto.randomUUID(),
+                creatorId: me.id,
+                sourcePostId: postId,
+                title: name,
+                kind: "attachment",
+                ingredients: [],
+                steps: [],
+                servings: String(d.get("servings") || "").trim(),
+                notes: String(d.get("recipeNotes") || "").trim(),
+                attachment: {
+                  assetId: `recipe-${crypto.randomUUID()}`,
+                  name: recipeFile.name,
+                  mimeType: recipeFile.type,
+                },
+              };
+            }
             setBusy(true);
             let assetId = "";
+            let recipeAssetId = "";
             try {
               if (asset) {
                 assetId = `upload-${crypto.randomUUID()}`;
                 await saveAsset(assetId, asset.blob);
               }
+              if (ownRecipe?.attachment && recipeFile) {
+                recipeAssetId = ownRecipe.attachment.assetId;
+                await saveAsset(recipeAssetId, recipeFile);
+              }
               const post: Post = {
-                id: crypto.randomUUID(),
+                id: postId,
                 authorId: me.id,
                 title,
                 caption,
@@ -1119,10 +1284,16 @@ function Composer({
                 likes: 0,
                 saved: false,
                 comments: [],
-                ...(source ? { inspiredBy: source.id } : {}),
+                ...(attribution || {}),
+                ...(ownRecipe ? { recipeId: ownRecipe.id } : {}),
               };
-              onPublish(post);
+              onPublish(post, ownRecipe);
             } catch {
+              if (recipeAssetId) {
+                try {
+                  await removeAsset(recipeAssetId);
+                } catch {}
+              }
               if (assetId) {
                 try {
                   await removeAsset(assetId);
@@ -1239,16 +1410,13 @@ function Composer({
               maxLength={1000}
             />
           </label>
-          <label>
-            Recipe link <span className="muted">(optional)</span>
-            <input
-              name="recipe"
-              type="url"
-              placeholder="https://…"
-              defaultValue={source?.recipeUrl || ""}
-              maxLength={1500}
-            />
-          </label>
+          <RecipeFields
+            inherited={inheritedRecipe}
+            initialUrl={source?.recipeUrl || ""}
+            file={recipeFile}
+            onFile={setRecipeFile}
+            onError={setError}
+          />
           {error && (
             <p className="form-error" role="alert">
               {error}
